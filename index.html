@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="he">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>קטלוג ספריית בית הכנסת</title>
+<style>
+  :root { font-family: Arial, "Helvetica Neue", sans-serif; }
+  body { direction: rtl; text-align: right; margin: 12px; background: #f7f7fb; color:#111; }
+  h1 { margin-top: 0; }
+  .container { max-width:900px; margin:0 auto; background:white; padding:16px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,0.06); }
+  label { display:block; margin-top:8px; font-weight:600; }
+  input[type="text"], select, textarea { width:100%; padding:8px; margin-top:6px; box-sizing:border-box; border:1px solid #ddd; border-radius:6px; font-size:16px; }
+  button { margin-top:10px; padding:10px 14px; border-radius:8px; border:0; cursor:pointer; font-size:16px; }
+  .btn-primary { background:#2d6cdf; color:white; }
+  .btn-secondary { background:#eee; color:#222; }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  .col { flex:1; }
+  table { width:100%; border-collapse:collapse; margin-top:12px; font-size:15px; }
+  th, td { padding:8px; border-bottom:1px solid #eee; text-align:right; }
+  th { background:#fafafa; font-weight:700; }
+  .small { font-size:13px; color:#666; }
+  .notice { background:#fffbe6; padding:10px; border-radius:6px; margin-top:10px; border:1px solid #ffe8a3; }
+  .hidden { display:none; }
+  .loading { opacity:0.6; pointer-events:none; }
+  .searchRow { display:flex; gap:8px; margin-top:6px; align-items:center; }
+  @media (max-width:600px){ .row { flex-direction:column } .searchRow { flex-direction:column; align-items:stretch } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>קטלוג ספריית בית הכנסת</h1>
+  <p class="small">חפש ספר, או הוסף ספר חדש באמצעות הטופס. הממשק בעברית מלאה.</p>
+
+  <div class="searchRow">
+    <input id="q" type="text" placeholder="חפש לפי שם הספר או מחבר או מילת מפתח..." />
+    <button id="searchBtn" class="btn-secondary">חפש</button>
+    <button id="clearBtn" class="btn-secondary">נקה</button>
+    <div style="flex:1"></div>
+    <button id="showAdd" class="btn-primary">הוסף ספר חדש</button>
+  </div>
+
+  <div id="addForm" class="hidden">
+    <div style="margin-top:10px; border-top:1px dashed #eee; padding-top:12px;">
+      <label>שם הספר <span style="color:red">*</span></label>
+      <input id="title" type="text" placeholder="הזן שם הספר" />
+
+      <label>קטגוריה</label>
+      <select id="category">
+        <option value="תנ״ך">תנ״ך</option>
+        <option value="משנה">משנה</option>
+        <option value="תלמוד">תלמוד</option>
+        <option value="הלכה">הלכה</option>
+        <option value="קבלה">קבלה</option>
+        <option value="מדרש">מדרש</option>
+        <option value="חסידות">חסידות</option>
+        <option value="מוסר">מוסר</option>
+      </select>
+
+      <label>הערות (אופציונלי)</label>
+      <textarea id="notes" rows="2" placeholder="הערות על מצב הספר, מהדורה וכו׳"></textarea>
+
+      <div class="row">
+        <button id="addBtn" class="btn-primary">הוסף לקטלוג</button>
+        <button id="cancelAdd" class="btn-secondary">בטל</button>
+      </div>
+      <div id="addMsg" class="small"></div>
+    </div>
+  </div>
+
+  <div id="results">
+    <p class="small" id="countInfo">טוען ספרים…</p>
+    <table id="table" class="hidden" aria-live="polite">
+      <thead>
+        <tr><th>שם הספר</th><th>קטגוריה</th><th>הערות</th></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <p id="noResults" class="small hidden">לא נמצאו תוצאות</p>
+  </div>
+
+  <div class="notice">
+    <div class="small">
+      מדריך קצר: 
+      <ul>
+        <li>כדי לערוך/למחוק, היכנס/י ל-Google Sheets שבו נשמרים הספרים — שינויים ישתקפו באתר לאחר רענון.</li>
+        <li>כדי לחבר את האתר ל-Google Sheets יש לפעול לפי ההוראות המצורפות (תחת "הגדרת Google Sheet & Apps Script").</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/*
+  יש להחליף את ה-API_URL בשורת ה-URL של ה־Apps Script שהתקין/הפעלה (שלב הפריסה).
+  ה-Apps Script מחזיר JSON של רשומות ותקבל POST כדי להכניס רשומה חדשה.
+*/
+const API_URL = "https://script.google.com/macros/s/AKfycbxL14bZ1mirRVjB7AbHK1inNbaUS7E3VfdFE7b_govsR5ztsWmjt9118UBt5zuGMvPtTg/exec"; // החלף כאן
+
+const elems = {
+  q: document.getElementById('q'),
+  searchBtn: document.getElementById('searchBtn'),
+  clearBtn: document.getElementById('clearBtn'),
+  showAdd: document.getElementById('showAdd'),
+  addForm: document.getElementById('addForm'),
+  title: document.getElementById('title'),
+  category: document.getElementById('category'),
+  notes: document.getElementById('notes'),
+  addBtn: document.getElementById('addBtn'),
+  cancelAdd: document.getElementById('cancelAdd'),
+  tbody: document.getElementById('tbody'),
+  table: document.getElementById('table'),
+  countInfo: document.getElementById('countInfo'),
+  noResults: document.getElementById('noResults'),
+  addMsg: document.getElementById('addMsg')
+};
+
+let books = [];
+
+function setLoading(on){
+  if(on) document.body.classList.add('loading');
+  else document.body.classList.remove('loading');
+}
+
+async function fetchBooks(){
+  setLoading(true);
+  try{
+    const res = await fetch(API_URL + "?action=get");
+    if(!res.ok) throw new Error("שגיאה בשרתי השרת");
+    const data = await res.json();
+    // data expected: array of objects {title,category,notes,timestamp}
+    books = data.map(r => ({
+      title: r.title || "",
+      category: r.category || "",
+      notes: r.notes && r.notes.trim() !== "" ? r.notes : "אין",
+      timestamp: r.timestamp || ""
+    }));
+    renderTable(books);
+  }catch(err){
+    console.error(err);
+    elems.countInfo.textContent = "שגיאה בטעינת ספרים. ודא שהאינטגרציה עם Google Sheets הוגדרה ונכון ל-API_URL.";
+  }finally{
+    setLoading(false);
+  }
+}
+
+function renderTable(list){
+  elems.tbody.innerHTML = '';
+  if(!list || list.length === 0){
+    elems.table.classList.add('hidden');
+    elems.noResults.classList.remove('hidden');
+    elems.countInfo.textContent = 'אין ספרים ברשימה.';
+    return;
+  }
+  elems.noResults.classList.add('hidden');
+  elems.table.classList.remove('hidden');
+  elems.countInfo.textContent = `מציג ${list.length} ספרים`;
+  list.forEach(item => {
+    const tr = document.createElement('tr');
+    const tdTitle = document.createElement('td');
+    tdTitle.textContent = item.title;
+    const tdCat = document.createElement('td');
+    tdCat.textContent = item.category;
+    const tdNotes = document.createElement('td');
+    tdNotes.textContent = item.notes || 'אין';
+    tr.appendChild(tdTitle);
+    tr.appendChild(tdCat);
+    tr.appendChild(tdNotes);
+    elems.tbody.appendChild(tr);
+  });
+}
+
+function doSearch(){
+  const q = elems.q.value.trim();
+  if(q === ''){
+    renderTable(books);
+    return;
+  }
+  const lower = q.toLowerCase();
+  const filtered = books.filter(b => 
+    (b.title && b.title.toLowerCase().includes(lower)) ||
+    (b.category && b.category.toLowerCase().includes(lower)) ||
+    (b.notes && b.notes.toLowerCase().includes(lower))
+  );
+  renderTable(filtered);
+}
+
+elems.searchBtn.addEventListener('click', doSearch);
+elems.clearBtn.addEventListener('click', () => { elems.q.value=''; renderTable(books); });
+elems.q.addEventListener('keyup', (e) => { if(e.key === 'Enter') doSearch(); });
+
+elems.showAdd.addEventListener('click', () => {
+  elems.addForm.classList.toggle('hidden');
+  elems.title.focus();
+});
+
+elems.cancelAdd.addEventListener('click', () => {
+  elems.addForm.classList.add('hidden');
+  elems.title.value=''; elems.notes.value=''; elems.category.selectedIndex = 0;
+  elems.addMsg.textContent = '';
+});
+
+elems.addBtn.addEventListener('click', async () => {
+  const title = elems.title.value.trim();
+  const category = elems.category.value;
+  const notes = elems.notes.value.trim();
+  if(!title){
+    elems.addMsg.textContent = 'יש למלא שם ספר.';
+    return;
+  }
+  elems.addMsg.textContent = 'שולח…';
+  elems.addBtn.disabled = true;
+  try{
+    const payload = { title, category, notes: notes || 'אין' };
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const j = await res.json();
+    if(j && j.result === 'ok'){
+      elems.addMsg.textContent = 'נוסף בהצלחה!';
+      elems.title.value=''; elems.notes.value=''; elems.category.selectedIndex = 0;
+      await fetchBooks(); // רענון
+    } else {
+      elems.addMsg.textContent = 'שגיאה בהוספה. בדוק את ה-API.';
+      console.error('response', j);
+    }
+  }catch(err){
+    console.error(err);
+    elems.addMsg.textContent = 'שגיאה ברשת בעת שליחה.';
+  }finally{
+    elems.addBtn.disabled = false;
+    setTimeout(()=> elems.addMsg.textContent = '', 3000);
+  }
+});
+
+// אתחל
+fetchBooks();
+</script>
+</body>
+</html>
